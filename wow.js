@@ -16,7 +16,7 @@
   };
   const ROOTS = [0, -4, 3, -2]; // по такту на аккорд
   const beat = { on: false, ctx: null, step: 0, next: 0, timer: 0, start: 0, bpm: 112, subs: [] };
-  const eras = $('.eras'), track = () => TRACKS[eras.dataset.now] || TRACKS[80];
+  const eras = $('.eras'), track = () => beat.custom || TRACKS[eras ? eras.dataset.now : document.body.dataset.era] || TRACKS[80];
   let noise, out;
 
   function env(ctx, node, t, peak, len) {
@@ -40,7 +40,7 @@
     out.connect(c); c.connect(ctx.destination); out.gain.value = .42;
   }
   function play(ctx, tr, n, t) {
-    const i = n % 16, root = ROOTS[(n >> 4) % 4], hz = v => 110 * 2 ** ((parseInt(v, 36) + root) / 12), len = 15 / tr.bpm;
+    const i = n % 16, root = tr.flat ? 0 : ROOTS[(n >> 4) % 4], hz = v => 110 * 2 ** ((parseInt(v, 36) + root) / 12), len = 15 / tr.bpm;
     if (tr.k[i] === 'x') {
       const o = ctx.createOscillator(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(44, t + .11);
       env(ctx, o, t, .95, .26); o.start(t); o.stop(t + .3);
@@ -55,7 +55,7 @@
     beat.bpm = tr.bpm;
     if (beat.next < c.currentTime) beat.next = c.currentTime + .03;
     while (beat.next < c.currentTime + .12) {
-      if (beat.step % 4 === 0) beat.start = beat.next;
+      if (beat.step % 4 === 0) { beat.start = beat.next; beat.mark = beat.step; }
       play(c, tr, beat.step++, beat.next); beat.next += 15 / tr.bpm;
     }
   }
@@ -65,24 +65,24 @@
     const p = (beat.ctx.currentTime - beat.start) * beat.bpm / 60; return ((p % 1) + 1) % 1;
   };
   const sndBtn = $('.snd'), sndRow = $('[data-fx=sound]');
+  function ready() { if (!beat.ctx) { beat.ctx = new AudioContext(); wire(beat.ctx); } beat.ctx.resume(); return beat.ctx; }
   function sound(on) {
     if (!(window.AudioContext) || on === beat.on) return;
     if (on) {
-      if (!beat.ctx) { beat.ctx = new AudioContext(); wire(beat.ctx); }
-      beat.ctx.resume(); beat.step = 0; beat.next = beat.ctx.currentTime + .06; beat.start = beat.next;
+      ready(); beat.step = 0; beat.next = beat.ctx.currentTime + .06; beat.start = beat.next;
       beat.on = true; schedule(); beat.timer = setInterval(schedule, 25); bounce();
     } else { beat.on = false; clearInterval(beat.timer); beat.ctx.suspend(); }
     sndBtn.setAttribute('aria-pressed', on); $('span', sndBtn).textContent = on ? 'Выключить бит' : 'Включить бит';
     beat.subs.forEach(f => f(on));
   }
-  if (window.AudioContext) { sndBtn.hidden = false; sndBtn.addEventListener('click', () => sound(!beat.on)); }
+  if (window.AudioContext) { sndBtn.hidden = false; sndBtn.addEventListener('click', () => sound(!beat.on)); $$('[data-beat]').forEach(b => { b.hidden = false; b.addEventListener('click', () => sound(!beat.on)); beat.subs.push(on => { b.setAttribute('aria-pressed', on); $('span', b).textContent = on ? 'Выключить бит' : b.dataset.beat; }); }); }
   document.addEventListener('visibilitychange', () => {
     if (!beat.on) return;
     if (document.hidden) { clearInterval(beat.timer); beat.ctx.suspend(); }
     else { beat.ctx.resume(); beat.timer = setInterval(schedule, 25); }
   });
   function bounce() { // надпись эпохи качает вместе с битом
-    const el = $('.era.on:not(.rip *) .era-big');
+    const el = $('.era.on:not(.rip *) .era-big, .ph .era-big');
     $$('.era-big').forEach(e => { if (e !== el) e.style.scale = ''; });
     if (!beat.on) { if (el) el.style.scale = ''; return; }
     if (el && !calm.matches) { el.style.transformOrigin = '0 100%'; el.style.scale = 1 + .045 * (1 - phase()) ** 3; }
@@ -139,9 +139,9 @@ void main(){
  float al=clamp((grid(p)-g)*cell*.55+.5,0.,1.)*(1.-smoothstep(.96,1.,g));
  gl_FragColor=vec4(vec3(27.,17.,69.)/255.*al,al);
 }`;
-  function hero() {
-    const box = $('.hero'), img = $('img.hero-img'), cv = document.createElement('canvas');
-    cv.className = 'hero-img'; cv.setAttribute('aria-hidden', 'true');
+  function hero(img) {
+    const box = img.closest('section'), [px, py] = img.dataset.pos.split(',').map(Number), cv = document.createElement('canvas');
+    cv.className = img.className; cv.setAttribute('aria-hidden', 'true');
     const tone = new Image();
     tone.onload = () => {
       img.after(cv);
@@ -167,7 +167,7 @@ void main(){
         const e = 1 - Math.exp(-dt * 9); ax += (tx - ax) * e; ay += (ty - ay) * e;
         lit += ((alive ? 1 : 0) - lit) * (1 - Math.exp(-dt * 4)); energy += ((beat.on ? 1 : alive ? .55 : 0) - energy) * (1 - Math.exp(-dt * 4));
         const still = calm.matches;
-        gl.uniform4f(u.M, 1 / iw, 1 / ih, 0, (H - ih) * .2);
+        gl.uniform4f(u.M, 1 / iw, 1 / ih, (W - iw) * px, (H - ih) * py);
         gl.uniform1f(u.cell, (W / d < 620 ? 4 : 5.2) * d); gl.uniform1f(u.intro, still ? 1 : clamp((t - born) / 1.5));
         gl.uniform1f(u.P, phase()); gl.uniform1f(u.E, still ? 0 : energy); gl.uniform1f(u.L, still ? 0 : lit);
         gl.uniform2f(u.aim, ax * W, ay * H); gl.uniform3f(u.hit, hx * W, hy * H, still ? 1 : clamp((t - hitAt) / .9));
@@ -183,7 +183,7 @@ void main(){
       addEventListener('resize', () => go(.1)); calm.addEventListener('change', () => go(.1)); beat.subs.push(() => go(.5));
       frame();
     };
-    tone.src = 'img/hero-tone.webp';
+    tone.src = img.dataset.tone;
   }
 
   /* ---------- Пульт: каждая строка включает свой эффект ---------- */
@@ -214,19 +214,20 @@ void main(){
   float a=smoothstep(1.,0.,(length(cf-of)*z-(3.6-.7*k)*D)/D)*step(.35,h(ci+77.))*F[4]*.5;o4=mix(o4,vec4(1),a);}
  gl_FragColor=o4;
 }`;
-  function party() {
-    const box = $('.event'), rows = $$('[data-fx]', box), all = $('.all', box), pic = $('.event-in>img', box), cv = document.createElement('canvas');
+  const KEYS = ['dj', 'light', 'sound', 'smoke', 'snow', 'stage', 'eq'];
+  function party(box) {
+    const rows = $$('[data-fx]', box), ids = rows.map(b => KEYS.indexOf(b.dataset.fx)), all = $('.all', box), pic = $('[data-disc]', box) || box, start = box.dataset.party.split(','), cv = document.createElement('canvas');
     cv.className = 'fx'; cv.setAttribute('aria-hidden', 'true'); box.prepend(cv);
     const s = stage(cv, PARTY, ['F', 'P', 'D', 'C']);
     if (!s) cv.remove();
-    const on = rows.map(() => false), lvl = rows.map(() => 0);
+    const on = rows.map(() => false), lvl = KEYS.map(() => 0);
     let raf = 0, seen = false, last = 0, clock = 3, first = true, dead = !s;
     cv.addEventListener('webglcontextlost', () => { dead = true; cv.remove(); });
     const frame = () => {
       raf = 0; if (dead) return;
       const t = now(), dt = Math.min(.05, t - last), still = calm.matches; last = t; if (!still) clock += dt;
       const d = fit(cv, 1), { gl, u } = s;
-      lvl.forEach((v, i) => { const to = on[i] ? 1 : 0; lvl[i] = still || Math.abs(to - v) < .004 ? to : v + (to - v) * (1 - Math.exp(-dt * 5)); });
+      lvl.forEach((v, i) => { const to = on[ids.indexOf(i)] ? 1 : 0; lvl[i] = still || Math.abs(to - v) < .004 ? to : v + (to - v) * (1 - Math.exp(-dt * 5)); });
       const b = box.getBoundingClientRect(), r = pic.getBoundingClientRect();
       gl.uniform1fv(u.F, lvl); gl.uniform1f(u.T, clock); gl.uniform1f(u.D, d); gl.uniform1f(u.cell, 7 * d);
       gl.uniform1f(u.P, still ? .35 : phase()); gl.uniform2f(u.C, (r.left - b.left + r.width * .78) * d, (r.top - b.top + r.height * .4) * d);
@@ -236,15 +237,15 @@ void main(){
     const go = () => { if (!raf && !dead && (seen || calm.matches)) { last = now(); raf = requestAnimationFrame(frame); } };
     const mark = () => {
       rows.forEach((r, i) => r.setAttribute('aria-pressed', on[i]));
-      const full = on.every(Boolean); all.setAttribute('aria-pressed', full); all.textContent = full ? 'Выключить всё' : 'Включить всё'; go();
+      const full = on.every(Boolean); if (all) all.setAttribute('aria-pressed', full); if (all) all.textContent = full ? 'Выключить всё' : 'Включить всё'; go();
     };
     const set = (i, v) => { on[i] = v; if (rows[i] === sndRow) sound(v); };
     rows.forEach((r, i) => r.addEventListener('click', () => { set(i, !on[i]); mark(); }));
-    all.addEventListener('click', () => { const v = !on.every(Boolean); rows.forEach((_, i) => set(i, v)); mark(); });
-    beat.subs.push(v => { on[rows.indexOf(sndRow)] = v; mark(); });
+    if (all) all.addEventListener('click', () => { const v = !on.every(Boolean); rows.forEach((_, i) => set(i, v)); mark(); });
+    if (rows.includes(sndRow)) beat.subs.push(v => { on[rows.indexOf(sndRow)] = v; mark(); });
     new IntersectionObserver(([x]) => {
       seen = x.isIntersecting; if (!seen) return;
-      if (first && !calm.matches) { first = false; on[1] = true; mark(); } // свет зажигается сам, гаснет нажатием
+      if (first && !calm.matches) { first = false; rows.forEach((b, i) => { if (start.includes(b.dataset.fx)) on[i] = true; }); mark(); } // свет зажигается сам, гаснет нажатием
       go();
     }, { rootMargin: '0px 0px -15% 0px' }).observe(box);
     addEventListener('resize', go);
@@ -252,15 +253,17 @@ void main(){
 
   /* ---------- Листки курсов: качнулись от сквозняка, по нажатию отрываются ---------- */
   function strips() {
-    const list = $('.strips'), links = $$('a', list);
+    const list = $('.strips'); if (!list) return; const links = $$('a', list);
     new IntersectionObserver(([x], io) => {
       if (!x.isIntersecting) return; io.disconnect(); if (calm.matches) return;
       links.forEach((a, i) => a.animate([{ rotate: '0deg' }, { rotate: '5deg' }, { rotate: '-3deg' }, { rotate: '1.2deg' }, { rotate: '0deg' }], { duration: 1100, delay: i * 70, easing: 'ease-in-out' }));
     }, { threshold: .4 }).observe(list);
-    links.forEach(a => a.addEventListener('click', () => {
-      if (calm.matches) return;
-      a.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 10px', rotate: '-7deg', offset: .2 }, { translate: '60px 420px', rotate: '38deg', opacity: 1, offset: .7 }, { translate: '60px 420px', rotate: '38deg', opacity: 0, offset: .71 }, { translate: '0 -30px', rotate: '0deg', opacity: 0, offset: .75 }, { translate: '0 0', opacity: 1 }], { duration: 1500, easing: 'ease-in' });
+    links.forEach(a => a.addEventListener('click', e => {
+      if (calm.matches || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault(); setTimeout(() => { location.href = a.href; }, 420); // листок успевает оторваться
+      a.animate([{ translate: '0 0', rotate: '0deg' }, { translate: '0 10px', rotate: '-7deg', offset: .2 }, { translate: '60px 420px', rotate: '38deg', opacity: 1, offset: .7 }, { translate: '60px 420px', rotate: '38deg', opacity: 0, offset: .71 }, { translate: '0 -30px', rotate: '0deg', opacity: 0, offset: .75 }, { translate: '0 0', opacity: 1 }], { duration: 1300, easing: 'ease-in' });
     }));
   }
-  hero(); party(); strips();
+  $$('img[data-tone]').forEach(hero); $$('[data-party]').forEach(party); strips();
+  window.CP = { beat, sound, ready, tone, clamp, out: () => out };
 })();
